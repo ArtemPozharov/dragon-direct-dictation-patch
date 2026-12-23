@@ -20,17 +20,21 @@ Deze patch herstelt directe spraakdictatie voor **alle drie de systemen**: artse
 ---
 
 ## Wat deze patch veilig aanpast (puur lokaal op de endpoint PC)
-1. **`C:\ProgramData\Nuance\NaturallySpeaking12\nsapps.ini`** (opgeslagen in UTF-16 LE BOM formaat):
+1. **Automatische detectie van KWS `DragonDetached` (VDCT / `DgnDictCustom`) via `KwsMode=Auto` (standaard)**:
+   - Op werkstations waar gebruikers via de ingebouwde KWS-koppeling (`DragonDetached` / `DgnDictCustom` / `jre1.8`) dicteren, laat het script de `SunAwt*`- en `[javaw]`/`[java]`/`[javaws]`-regels automatisch weg (en schoont eventueel eerder geplaatste regels op). Dit voorkomt conflicten met `DragonTextSpeechEnablerProxy` (*`Attempt to mutate in notification`* / `NullPointerException` / KWS-freeze).
+   - Op werkstations waar gebruikers standalone via de DragonBar in KWS dicteren, worden de Java/KWS-regels wél toegepast.
+   - Optioneel kan de modus expliciet worden ingesteld in `config.json` (`"KwsMode": "Auto" | "Detached" | "Standalone"`) of via de parameter `-KwsMode Detached` / `-KwsMode Standalone`.
+2. **`C:\ProgramData\Nuance\NaturallySpeaking12\nsapps.ini`** (opgeslagen in UTF-16 LE BOM formaat):
    - Maakt automatisch een back-up met tijdstempel: `nsapps.ini.bak_YYYYMMDD_HHMMSS`.
-   - Schakelt het Dicteervenster uit voor Java-vensterklassen (`SunAwtFrame`, `SunAwtDialog`, `SunAwtCanvas`, `SunAwtComponent`) én TX Text Control-vensterklassen (`TX33`, `TX33_DOTNET`, `TX32`, `tx33_rtf`, `TX20`, `TX20_DOTNET`, `tx20_rtf`, `TXTextControl`).
-   - Stelt dictatieniveau **2** (`enabled no focus`) in voor Java-applicaties en als fallback voor CliniNET Express (`TX20=2`, `TX20_DOTNET=2`).
+   - Schakelt het Dicteervenster uit voor TX Text Control-vensterklassen (`TX33`, `TX33_DOTNET`, `TX32`, `tx33_rtf`, `TX20`, `TX20_DOTNET`, `tx20_rtf`, `TXTextControl`) en — alleen in `Standalone`-modus — voor Java-vensterklassen (`SunAwtFrame`, `SunAwtDialog`, `SunAwtCanvas`, `SunAwtComponent`).
+   - Stelt dictatieniveau **2** (`enabled no focus`) in als fallback voor CliniNET Express (`TX20=2`, `TX20_DOTNET=2`) en — alleen in `Standalone`-modus — voor Java-applicaties.
    - Registreert **TX Text Control 33** (`TX33=10`, `TX33_DOTNET=10`) en **TX Text Control 20** (`TX20=10`, `TX20_DOTNET=10`) onder `[\Enable Class Names]` en `[.Global\Global Enable Class Names]`, waardoor Dragon native Edit Control (`txtext.dll`) ondersteuning gebruikt.
-   - Configureert applicatiesecties voor `[javaw]`, `[java]`, `[javaws]`, `[fresco.davinci.client]` / `[fresco.davinci.client.exe]` en `[CNExpress]` / `[CNExpress.exe]` (met `App Support GUID={dd100104-6205-11cf-ae61-0000e8a28647}` en `Key Delay=2`).
-2. **`C:\ProgramData\Nuance\NaturallySpeaking12\nsdefaults.ini`**:
+   - Configureert applicatiesecties voor `[fresco.davinci.client]` / `[fresco.davinci.client.exe]`, `[CNExpress]` / `[CNExpress.exe]` (met `App Support GUID={dd100104-6205-11cf-ae61-0000e8a28647}` en `Key Delay=2`) en — alleen in `Standalone`-modus — `[javaw]`, `[java]`, `[javaws]`.
+3. **`C:\ProgramData\Nuance\NaturallySpeaking12\nsdefaults.ini`**:
    - Stelt `Use Dictation Box=0` in voor toekomstige nieuw aangemaakte profielen.
-3. **Lokale gebruikersprofielen (configureerbaar in `config.json`)**:
+4. **Lokale gebruikersprofielen (configureerbaar in `config.json`)**:
    - Zet lokaal `Use Dictation Box=0` en schoont eventuele eerdere Java/DaVinci/CliniNET-vermeldingen in `DictationBox app-based data` op.
-4. **Centrale netwerk roaming profielen**:
+5. **Centrale netwerk roaming profielen**:
    - Blijven **100% onaangeroerd** voor maximale veiligheid en profielintegriteit.
 
 ---
@@ -51,6 +55,7 @@ Deze patch herstelt directe spraakdictatie voor **alle drie de systemen**: artse
 2. **Package Name**: `Dragon Medical 12 - Direct Dictation Patch`
 3. Voeg een **PowerShell Step** toe:
    - Upload `Patch-DragonKWS.ps1` en `config.json` (als extra bestand) of plak de inhoud van `Patch-DragonKWS.ps1` rechtstreeks in **Script Content** (het script gebruikt automatisch veilige fallback-waarden als `config.json` niet aanwezig is).
+   - Optioneel via command-line parameter (standaard `Auto`): `-KwsMode Detached` of `-KwsMode Standalone` (ook via `Install-Patch.bat -KwsMode Detached`).
    - **Run as**: `Local System`
    - **Success Codes**: `0`
 4. Klik op **Save & Deploy**.

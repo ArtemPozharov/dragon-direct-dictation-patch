@@ -6,7 +6,7 @@ rem ============================================================================
 set SCRIPT_DIR=%~dp0
 echo [%DATE% %TIME%] Starten van Dragon Medical 12 Direct Dictation Patch...
 
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%SCRIPT_DIR%Patch-DragonKWS.ps1" -ConfigFile "%SCRIPT_DIR%config.json"
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "%SCRIPT_DIR%Patch-DragonKWS.ps1" -ConfigFile "%SCRIPT_DIR%config.json" %*
 
 if %ERRORLEVEL% NEQ 0 (
     echo [%DATE% %TIME%] Patch mislukt met foutcode %ERRORLEVEL%.

@@ -43,5 +43,7 @@
     "TX20=10",
     "TX20_DOTNET=10"
   ],
-  "CleanupProfileAppMatchRegex": "Java\\(TM\\)|javaw|java|KWS|Fresco|DaVinci|CNExpress|CliniNET"
+  "CleanupProfileAppMatchRegex": "Java\\(TM\\)|javaw|java|KWS|Fresco|DaVinci|CNExpress|CliniNET",
+  "KwsMode": "Auto",
+  "DragonDetachedLogPattern": "DgnDictCustom::Register|JWS\\\\JavaSoft\\\\JRE\\\\jre1\\.8\\.0_\\d+\\\\bin\\\\javaw\\.exe"
 }

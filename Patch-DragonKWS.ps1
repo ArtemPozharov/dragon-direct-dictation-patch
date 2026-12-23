@@ -8,20 +8,33 @@
 .DESCRIPTION
     Dit script past de Dragon NaturallySpeaking 12 configuratie en lokale gebruikersprofielen aan op basis van config.json:
     1. Sluit actieve Dragon processen af indien nodig.
-    2. Configureert nsapps.ini (in UTF-16 LE BOM formaat):
-       - Schakelt het Dicteervenster uit voor geconfigureerde Java- en TX Text Control-vensterklassen.
-       - Stelt dictatieniveau 2 (enabled no focus) in voor Java AWT/Swing-componenten en als fallback voor CliniNET Express.
+    2. Detecteert (bij KwsMode=Auto) of dit werkstation de ingebouwde KWS DragonDetached-koppeling (VDCT / DgnDictCustom / jre1.8) gebruikt:
+       - Indien DragonDetached actief is (of bij -KwsMode Detached): laat Java/SunAwt regels weg (en schoont bestaande SunAwt/javaw regels op)
+         om conflicten met DragonTextSpeechEnablerProxy (Attempt to mutate in notification / NPE / KWS freeze) te voorkomen.
+       - Indien geen DragonDetached (of bij -KwsMode Standalone): voegt SunAwt*=2 en [javaw]/[java]/[javaws] regels toe voor standalone dictatie in KWS.
+    3. Configureert nsapps.ini (in UTF-16 LE BOM formaat):
+       - Schakelt het Dicteervenster uit voor TX Text Control-vensterklassen (en Java-klassen in Standalone-modus).
        - Registreert TX Text Control 33 en TX Text Control 20 voor native Edit Control ondersteuning.
        - Voegt applicatieprofielen toe met Key Delay=2.
-    3. Configureert nsdefaults.ini zodat nieuwe profielen standaard "Use Dictation Box=0" krijgen.
-    4. Corrigeert uitsluitend lokale gebruikersprofielen op deze machine.
-    5. Laat centrale netwerk roaming profielen 100% onaangeroerd.
-    6. Geoptimaliseerd voor uitrol via PDQ Connect of andere endpoint management tools.
+    4. Configureert nsdefaults.ini zodat nieuwe profielen standaard "Use Dictation Box=0" krijgen.
+    5. Corrigeert uitsluitend lokale gebruikersprofielen op deze machine.
+    6. Laat centrale netwerk roaming profielen 100% onaangeroerd.
+    7. Geoptimaliseerd voor uitrol via PDQ Connect of andere endpoint management tools.
+
+.PARAMETER ConfigFile
+    Pad naar het externe JSON-configuratiebestand (standaard: config.json naast dit script).
+
+.PARAMETER KwsMode
+    Auto       - (Standaard) Detecteert automatisch of DragonDetached (VDCT / DgnDictCustom) op dit werkstation wordt gebruikt.
+    Detached   - Forceert veilige modus zonder Java/SunAwt regels (alleen TX Text Control en Use Dictation Box=0).
+    Standalone - Forceert Java/SunAwt regels voor standalone DragonBar-dictatie in KWS.
 #>
 
 [CmdletBinding()]
 param(
-    [string]$ConfigFile = (Join-Path $PSScriptRoot "config.json")
+    [string]$ConfigFile = (Join-Path $PSScriptRoot "config.json"),
+    [ValidateSet("", "Auto", "Standalone", "Detached")]
+    [string]$KwsMode = ""
 )
 
 $ErrorActionPreference = "Continue"
@@ -33,6 +46,24 @@ function Write-Log {
     Write-Host "[$timestamp] [$Level] $Message"
 }
 
+function Test-KwsDragonDetachedDetected {
+    param([string]$Pattern)
+    $userDirs = Get-ChildItem -Path "C:\Users" -Directory -ErrorAction SilentlyContinue
+    foreach ($u in $userDirs) {
+        foreach ($logName in @("Dragon.log", "Dragon.bak.log")) {
+            $logPath = Join-Path $u.FullName "AppData\Roaming\Nuance\NaturallySpeaking12\$logName"
+            if (Test-Path $logPath) {
+                try {
+                    if (Select-String -Path $logPath -Pattern $Pattern -Quiet -ErrorAction SilentlyContinue) {
+                        return $logPath
+                    }
+                } catch {}
+            }
+        }
+    }
+    return $null
+}
+
 Write-Log "Starten van Dragon Medical 12 Direct Dictation Patch..."
 
 # 0. Configuratie inladen (uit config.json of fallback standaardwaarden)
@@ -42,16 +73,50 @@ if (Test-Path $ConfigFile) {
 } else {
     Write-Log "Geen extern config.json gevonden, standaardwaarden worden gebruikt." "WARN"
     $config = [PSCustomObject]@{
-        ProgramDataNuance          = "C:\ProgramData\Nuance\NaturallySpeaking12"
-        LocalProfilePaths          = @(
+        ProgramDataNuance           = "C:\ProgramData\Nuance\NaturallySpeaking12"
+        LocalProfilePaths           = @(
             "C:\ProgramData\Nuance\NaturallySpeaking12\Users",
             "C:\DragonLocalProfiles"
         )
-        DragonProcesses            = @("natspeak", "dnsminibar", "dnsspserver", "dgnuiasvr", "dgnuiasvr_x64")
-        DictBoxDisableClasses      = @("SunAwtFrame=1", "SunAwtDialog=1", "SunAwtCanvas=1", "SunAwtComponent=1", "TX33=1", "TX33_DOTNET=1", "TX32=1", "tx33_rtf=1", "TX20=1", "TX20_DOTNET=1", "tx20_rtf=1", "TXTextControl=1")
-        DictLevelDefaultClasses    = @("SunAwtFrame=2", "SunAwtDialog=2", "SunAwtCanvas=2", "SunAwtComponent=2", "TX33=10", "TX33_DOTNET=10", "TX32=10", "TX20=2", "TX20_DOTNET=2")
-        EnableClasses              = @("TX33=10", "TX33_DOTNET=10", "TX32=10", "TX20=10", "TX20_DOTNET=10")
+        DragonProcesses             = @("natspeak", "dnsminibar", "dnsspserver", "dgnuiasvr", "dgnuiasvr_x64")
+        DictBoxDisableClasses       = @("SunAwtFrame=1", "SunAwtDialog=1", "SunAwtCanvas=1", "SunAwtComponent=1", "TX33=1", "TX33_DOTNET=1", "TX32=1", "tx33_rtf=1", "TX20=1", "TX20_DOTNET=1", "tx20_rtf=1", "TXTextControl=1")
+        DictLevelDefaultClasses     = @("SunAwtFrame=2", "SunAwtDialog=2", "SunAwtCanvas=2", "SunAwtComponent=2", "TX33=10", "TX33_DOTNET=10", "TX32=10", "TX20=2", "TX20_DOTNET=2")
+        EnableClasses               = @("TX33=10", "TX33_DOTNET=10", "TX32=10", "TX20=10", "TX20_DOTNET=10")
         CleanupProfileAppMatchRegex = "Java\(TM\)|javaw|java|KWS|Fresco|DaVinci|CNExpress|CliniNET"
+        KwsMode                     = "Auto"
+        DragonDetachedLogPattern    = "DgnDictCustom::Register|JWS\\JavaSoft\\JRE\\jre1\.8\.0_\d+\\bin\\javaw\.exe"
+    }
+}
+
+$effectiveKwsMode = if (-not [string]::IsNullOrWhiteSpace($KwsMode)) {
+    $KwsMode
+} elseif ($config.PSObject.Properties["KwsMode"] -and -not [string]::IsNullOrWhiteSpace([string]$config.KwsMode)) {
+    [string]$config.KwsMode
+} else {
+    "Auto"
+}
+
+$detachedPattern = if ($config.PSObject.Properties["DragonDetachedLogPattern"] -and -not [string]::IsNullOrWhiteSpace([string]$config.DragonDetachedLogPattern)) {
+    [string]$config.DragonDetachedLogPattern
+} else {
+    "DgnDictCustom::Register|JWS\\JavaSoft\\JRE\\jre1\.8\.0_\d+\\bin\\javaw\.exe"
+}
+
+$applyKwsJavaRules = $true
+if ($effectiveKwsMode -eq "Detached") {
+    $applyKwsJavaRules = $false
+    Write-Log "KwsMode=Detached: Java/SunAwt regels worden overgeslagen/opgeschoond (veilig voor KWS DragonDetached / VDCT)."
+} elseif ($effectiveKwsMode -eq "Standalone") {
+    $applyKwsJavaRules = $true
+    Write-Log "KwsMode=Standalone: Java/SunAwt regels worden toegepast voor standalone DragonBar-dictatie in KWS."
+} else {
+    $detectedLog = Test-KwsDragonDetachedDetected -Pattern $detachedPattern
+    if ($detectedLog) {
+        $applyKwsJavaRules = $false
+        Write-Log "KWS DragonDetached (VDCT / DgnDictCustom) gedetecteerd in '$detectedLog' -> Java/SunAwt regels worden overgeslagen/opgeschoond om conflicten met DragonTextSpeechEnablerProxy te voorkomen." "WARN"
+    } else {
+        $applyKwsJavaRules = $true
+        Write-Log "Geen KWS DragonDetached (VDCT) gedetecteerd -> Java/SunAwt regels worden toegepast (Standalone modus)."
     }
 }
 
@@ -120,17 +185,28 @@ if (Test-Path $nsappsPath) {
         }
     }
 
+    $effectiveDictBoxClasses = if ($applyKwsJavaRules) {
+        @($config.DictBoxDisableClasses)
+    } else {
+        @($config.DictBoxDisableClasses | Where-Object { $_ -notmatch "^SunAwt" })
+    }
+    $effectiveDictLevelClasses = if ($applyKwsJavaRules) {
+        @($config.DictLevelDefaultClasses)
+    } else {
+        @($config.DictLevelDefaultClasses | Where-Object { $_ -notmatch "^SunAwt" })
+    }
+
     $stripSectionPattern = "^(javaw|java|javaws|fresco\.davinci(\.client)?(\.exe)?|davinci(\.exe)?|cnexpress(\.exe)?|clininet(\.exe)?)(\\.*)?$"
 
     foreach ($line in $lines) {
         $trimmed = $line.Trim()
         if ($trimmed -match "^\[(.*)\]$") {
             if ($inDictBoxDisable -and -not $handledDictBox) {
-                Add-MissingSectionLines -TargetLines $config.DictBoxDisableClasses -List $newLines -SeenKeys $currentSectionKeys
+                Add-MissingSectionLines -TargetLines $effectiveDictBoxClasses -List $newLines -SeenKeys $currentSectionKeys
                 $handledDictBox = $true
             }
             if ($inDictLevelDefault -and -not $handledDictLevel) {
-                Add-MissingSectionLines -TargetLines $config.DictLevelDefaultClasses -List $newLines -SeenKeys $currentSectionKeys
+                Add-MissingSectionLines -TargetLines $effectiveDictLevelClasses -List $newLines -SeenKeys $currentSectionKeys
                 $handledDictLevel = $true
             }
             if ($inEnableClassNames -and -not $handledEnableClasses) {
@@ -172,10 +248,16 @@ if (Test-Path $nsappsPath) {
                 $lineToEmit = ($trimmed -replace "=.*$", "=10")
             }
         } elseif ($inDictBoxDisable) {
+            if (-not $applyKwsJavaRules -and $trimmed -match "^SunAwt(Frame|Dialog|Canvas|Component)=") {
+                continue
+            }
             if ($trimmed -match "^(SunAwtFrame|SunAwtDialog|SunAwtCanvas|SunAwtComponent|TX33|TX33_DOTNET|TX32|tx33_rtf|TX20|TX20_DOTNET|tx20_rtf|TXTextControl)=") {
                 $lineToEmit = ($trimmed -replace "=.*$", "=1")
             }
         } elseif ($inDictLevelDefault) {
+            if (-not $applyKwsJavaRules -and $trimmed -match "^SunAwt(Frame|Dialog|Canvas|Component)=") {
+                continue
+            }
             if ($trimmed -match "^SunAwt(Frame|Dialog|Canvas|Component)=") {
                 $lineToEmit = ($trimmed -replace "=.*$", "=2")
             } elseif ($trimmed -match "^TX(32|33|33_DOTNET)=") {
@@ -184,6 +266,9 @@ if (Test-Path $nsappsPath) {
                 $lineToEmit = ($trimmed -replace "=.*$", "=2")
             }
         } elseif ($inEnableClassNames) {
+            if ($trimmed -match "^SunAwt") {
+                continue
+            }
             if ($trimmed -match "^TX(20|20_DOTNET|32|33|33_DOTNET)=") {
                 $lineToEmit = ($trimmed -replace "=.*$", "=10")
             }
@@ -200,10 +285,10 @@ if (Test-Path $nsappsPath) {
     }
 
     if ($inDictBoxDisable -and -not $handledDictBox) {
-        Add-MissingSectionLines -TargetLines $config.DictBoxDisableClasses -List $newLines -SeenKeys $currentSectionKeys
+        Add-MissingSectionLines -TargetLines $effectiveDictBoxClasses -List $newLines -SeenKeys $currentSectionKeys
     }
     if ($inDictLevelDefault -and -not $handledDictLevel) {
-        Add-MissingSectionLines -TargetLines $config.DictLevelDefaultClasses -List $newLines -SeenKeys $currentSectionKeys
+        Add-MissingSectionLines -TargetLines $effectiveDictLevelClasses -List $newLines -SeenKeys $currentSectionKeys
     }
     if ($inEnableClassNames -and -not $handledEnableClasses) {
         Add-MissingSectionLines -TargetLines $config.EnableClasses -List $newLines -SeenKeys $currentSectionKeys
@@ -216,7 +301,7 @@ if (Test-Path $nsappsPath) {
         $newLines.RemoveAt($newLines.Count - 1)
     }
 
-    $appBlocks = @"
+    $javaBlocks = @"
 [javaw]
 Key Delay=2
 
@@ -243,7 +328,9 @@ SunAwtFrame=2
 SunAwtDialog=2
 SunAwtCanvas=2
 SunAwtComponent=2
+"@
 
+    $txBlocks = @"
 [fresco.davinci.client]
 App Support GUID={dd100203-6205-11cf-ae61-0000e8a28647}
 Key Delay=2
@@ -328,11 +415,16 @@ TX20_DOTNET=2
 tx20_rtf=2
 TXTextControl=2
 "@
-    $appBlocks = ($appBlocks -replace "\r?\n", "`r`n").Trim()
+    if ($applyKwsJavaRules) {
+        $appBlocks = ($javaBlocks -replace "\r?\n", "`r`n").Trim() + "`r`n`r`n" + ($txBlocks -replace "\r?\n", "`r`n").Trim()
+    } else {
+        $appBlocks = ($txBlocks -replace "\r?\n", "`r`n").Trim()
+    }
 
     $finalContent = ($newLines -join "`r`n") + "`r`n`r`n" + $appBlocks
     Set-Content -Path $nsappsPath -Value $finalContent -Encoding Unicode
-    Write-Log "nsapps.ini succesvol geconfigureerd voor directe spraakdictatie."
+    $modeSummary = if ($applyKwsJavaRules) { "Standalone modus (inclusief Java/SunAwt en TX Text Control)" } else { "DragonDetached/VDCT-veilige modus (alleen TX Text Control, zonder Java/SunAwt)" }
+    Write-Log "nsapps.ini succesvol geconfigureerd voor directe spraakdictatie in $modeSummary."
 }
 
 # 4. nsdefaults.ini patchen
